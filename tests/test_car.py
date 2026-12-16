@@ -233,6 +233,63 @@ async def test_a_charge_that_ends_first_is_the_deadline(house_at):
     assert house.said("its time is up"), "the backstop, at the end of the charge"
 
 
+async def test_still_charging_past_its_estimate_is_no_deadline_yet(house_at):
+    # Audi said 11:10 and it went on charging. Nothing's billed during a charge, so nothing until it's
+    # done, and then the grace counts from the car's report, not from when it got here 11 minutes later
+    house = await house_at(f"{TUESDAY} 22:40", {"input_select.house_mode": "Evening", "input_number.car_home_charger_grace": "20",
+                                                **charging("2026-10-14T03:10:00+00:00"),
+                                                **on_the_home_charger("2026-10-13T21:00:00")})
+    await house.advance(minutes=72, step=60)              # 11:52, 42 minutes past the estimate
+    assert not reminders(house), "still charging: no reminder off the estimate"
+    assert not alarms(house) and not house.said("its time is up")
+    house.set("sensor.car_last_update", "2026-10-14T03:41:00+00:00")
+    house.set("sensor.car_charging_state", DONE)
+    await house.advance(seconds=10)
+    assert house.state("input_datetime.car_charge_done_at") == "2026-10-13 23:41:00"
+    assert "The idle fees start at 12:01." in reminders(house)[0].data["message"], "the reminder's, ahead of the alarm"
+    await house.advance(minutes=5)                        # 11:57, five minutes from the fees
+    assert alarms(house)
+
+
+async def out_and_back(house, minutes: int = 5):
+    for _ in range(2):
+        house.set("binary_sensor.front_door", "on")
+        await house.advance(seconds=5)
+        house.set("binary_sensor.front_door", "off")
+        await house.advance(minutes=minutes)
+
+
+async def test_out_to_unplug_it_waits_for_the_car_to_catch_up(house_at):
+    # out at 8:01 and back at 8:06, and the car's report saying so lands at 8:17
+    house = await house_at(f"{TUESDAY} 20:00", {"input_select.house_mode": "Evening", "binary_sensor.front_door": "off",
+                                                **charging("2026-10-14T03:00:00+00:00")})
+    house.set("sensor.car_charging_state", DONE)
+    await house.advance(minutes=1)
+    await out_and_back(house)
+    await house.advance(minutes=6)                        # 8:17
+    assert len(reminders(house)) == 1, "no \"still plugged in\" off data from before I got there"
+    assert house.called("button.press", entity_id="button.car_refresh")
+    house.set("binary_sensor.car_plugged_in", "off")
+    house.set("sensor.car_last_update", "2026-10-14T00:12:00+00:00")
+    await house.advance(minutes=1)
+    assert len(reminders(house)) == 1
+    assert house.phoned("clear_notification")
+
+
+async def test_out_and_back_with_it_still_in_says_so(house_at):
+    house = await house_at(f"{TUESDAY} 20:00", {"input_select.house_mode": "Evening", "binary_sensor.front_door": "off",
+                                                **charging("2026-10-14T03:00:00+00:00")})
+    house.set("sensor.car_charging_state", DONE)
+    await house.advance(minutes=1)
+    await out_and_back(house)
+    house.set("sensor.car_last_update", "2026-10-14T00:09:00+00:00")   # a fresh report, still plugged in
+    await house.advance(seconds=30)
+    assert "You were out, but the car still says it's plugged in." in reminders(house)[-1].data["message"]
+    await out_and_back(house)
+    await house.advance(minutes=15)                       # and this time the car doesn't answer
+    assert "hasn't sent anything since you went out" in reminders(house)[-1].data["message"]
+
+
 async def test_a_charge_that_starts_long_after_the_last_report_asks_and_just_now_moves_it(house_at):
     # plugged in at 9:00 and the car asleep until it shows charging at 3:10: it could have started
     # any time in between, so it counts from 9:00 (out by 1:00, already gone) and asks

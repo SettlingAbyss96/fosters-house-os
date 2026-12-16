@@ -22,7 +22,9 @@ A public charger bills by the minute once the car stops charging and is still pl
 ending with the plug still in sends the phone a message with "Unplugged" and "15 more minutes" on
 it, and the Hub says it too if I'm home and up, again every 10 minutes until it's unplugged or three
 hours have gone. Being plugged in with no session started costs nothing, so the plug on its own
-never starts any of it.
+never starts any of it. Going out the door (or off the Wi-Fi, or into CarPlay) stops the reminders
+until I'm back and the car has sent a report from after that, because Audi runs 10 to 15 minutes
+behind and a "still plugged in" from before I got there is just noise.
 
 The charger at home gives a session 4 hours from the moment it starts charging, then 20 minutes of
 grace and then $20 an hour, which is predatory, but it's their charger and their rules.
@@ -31,7 +33,11 @@ grace, and a charge starting at home turns into a deadline, `sensor.car_unplug_b
 the start or the end of the charge, whichever comes first. The car only shows a charge going since
 the last report, so the house counts from the earliest it could have started, and when that's more
 than 10 minutes out the phone asks "Just now?", and a tap moves the count. The bedtime nudge says
-when it has to come off, and so does going to Night.
+when it has to come off, and so does going to Night. That deadline uses Audi's done-at estimate
+while it charges, but the reminders and the alarm don't. Nothing's billed during a charge and the
+estimate runs early (one said 2:02 and the charge went on to 2:09), so until the car says it's done
+they only go by the hours. The grace then counts from the report that said done, not from when it
+reached the house.
 
 15 minutes before the session ends it's the ordinary reminders, unless it's Night. 5 minutes before
 the fees start it's an alarm, built the way the wake-up is ([routines.md](routines.md)):
