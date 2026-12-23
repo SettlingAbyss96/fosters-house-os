@@ -95,3 +95,22 @@ look:
       description: One small step toward the look instead of all the way
       selector:
         boolean:
+
+say:
+  name: Say something out loud
+  description: Waits until nothing else is being said, up to a minute, then says it.
+  fields:
+    message:
+      name: Message
+      required: true
+      selector:
+        text:
+    preannounce:
+      name: Chime first
+      selector:
+        boolean:
+    wait:
+      name: Wait
+      description: Seconds to give whatever's being said now, before trying anyway (60)
+      selector:
+        number: {min: 0, max: 300}

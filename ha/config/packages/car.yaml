@@ -509,13 +509,12 @@ script:
                         entity_id: media_player.hub_500_voice_media_player
                       data:
                         volume_level: "{{ 1.0 if asleep or repeat.index > 1 else [states('input_number.jarvis_normal_volume') | float(0.66), 0.8] | max }}"
-                    - action: assist_satellite.announce
+                    - action: house_control.say
                       continue_on_error: true
-                      target:
-                        entity_id: assist_satellite.hub_500_voice_assist_satellite
                       data:
                         message: "{{ message }}"
                         preannounce: true
+                        wait: 15
                     - action: script.turn_on
                       continue_on_error: true
                       target:
@@ -1404,10 +1403,8 @@ automation:
             Unplug it before you sleep, or I'll wake you at {{ (by + timedelta(minutes=states('input_number.car_home_charger_grace') | float(0)) - timedelta(minutes=5)).strftime('%-I:%M') }}.
       - if: "{{ trigger.id == 'night' }}"
         then:
-          - action: assist_satellite.announce
+          - action: house_control.say
             continue_on_error: true
-            target:
-              entity_id: assist_satellite.hub_500_voice_assist_satellite
             data:
               message: "{{ message }}"
               preannounce: true

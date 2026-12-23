@@ -338,10 +338,8 @@ script:
           fresh: >-
             {{ is_state('sensor.welcome_home_words', 'ready')
                and now().timestamp() - state_attr('sensor.welcome_home_words', 'written_at') | float(0) < 40 * 60 }}
-      - action: assist_satellite.announce
+      - action: house_control.say
         continue_on_error: true
-        target:
-          entity_id: assist_satellite.hub_500_voice_assist_satellite
         data:
           message: >-
             {% if back %}Welcome back«, sir».

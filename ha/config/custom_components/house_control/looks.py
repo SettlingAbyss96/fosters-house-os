@@ -141,6 +141,8 @@ def plan(spec: Mapping, view: View, curve: Mapping, p: Mapping, *, kelvin: Any, 
         colour = any(m in COLOUR_MODES for m in modes)
         on = view.state(e) == "on"
         k_want = int(float(kelvin)) if ct and not nothing(kelvin) and nothing(hs) else None
+        if k_want is not None and "light_warm" in view.labels(e):
+            k_want = min(k_want, int(p["kelvin_warm"]))
         # keeping lights where they are (the blend ticks): skip what's already there, a plug that's
         # on or a lamp within 30 K and 2% (blending: right on it, or the last step stops short)
         now_level = level_of(view, e)

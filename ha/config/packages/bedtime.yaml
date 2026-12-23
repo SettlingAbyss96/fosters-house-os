@@ -273,10 +273,8 @@ automation:
       - choose:
           - conditions: "{{ seen }}"
             sequence:
-              - action: assist_satellite.announce
+              - action: house_control.say
                 continue_on_error: true
-                target:
-                  entity_id: assist_satellite.hub_500_voice_assist_satellite
                 data:
                   message: "{{ message }}"
                   preannounce: false

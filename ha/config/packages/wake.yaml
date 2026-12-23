@@ -299,13 +299,12 @@ script:
         then:
           - action: script.wake_up_bedroom_full
             continue_on_error: true
-          - action: assist_satellite.announce
+          - action: house_control.say
             continue_on_error: true
-            target:
-              entity_id: assist_satellite.hub_500_voice_assist_satellite
             data:
               message: "Good morning«, sir». It's {{ now().strftime('%-I:%M') }}."
               preannounce: true
+              wait: 15
           - action: script.turn_on
             continue_on_error: true
             target:
@@ -350,13 +349,12 @@ script:
                 entity_id: media_player.hub_500_voice_media_player
               data:
                 volume_level: "{{ repeat.item.volume }}"
-            - action: assist_satellite.announce
+            - action: house_control.say
               continue_on_error: true
-              target:
-                entity_id: assist_satellite.hub_500_voice_assist_satellite
               data:
                 message: "{{ said }}"
                 preannounce: true
+                wait: 15
             - action: script.turn_on
               continue_on_error: true
               target:
@@ -640,13 +638,12 @@ automation:
           entity_id: media_player.hub_500_voice_media_player
         data:
           volume_level: "{{ 1.0 if second else 0.9 }}"
-      - action: assist_satellite.announce
+      - action: house_control.say
         continue_on_error: true
-        target:
-          entity_id: assist_satellite.hub_500_voice_assist_satellite
         data:
           message: "{{ said }}"
           preannounce: true
+          wait: 15
       - action: script.turn_on
         continue_on_error: true
         target:

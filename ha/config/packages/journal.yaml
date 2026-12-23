@@ -111,18 +111,14 @@ script:
         then:
           - if: "{{ by_voice }}"
             then:
-              - action: assist_satellite.announce
+              - action: house_control.say
                 continue_on_error: true
-                target:
-                  entity_id: assist_satellite.hub_500_voice_assist_satellite
                 data:
                   message: "Nothing I'd ask about today«, sir». Say note, and whatever you'd like kept."
                   preannounce: false
           - stop: "Nothing to ask"
-      - action: assist_satellite.announce
+      - action: house_control.say
         continue_on_error: true
-        target:
-          entity_id: assist_satellite.hub_500_voice_assist_satellite
         data:
           message: "{{ q.question }}"
           preannounce: false
@@ -147,10 +143,8 @@ script:
           words: "{{ '' if skipped else said }}"
       - if: "{{ words != '' }}"
         then:
-          - action: assist_satellite.announce
+          - action: house_control.say
             continue_on_error: true
-            target:
-              entity_id: assist_satellite.hub_500_voice_assist_satellite
             data:
               message: "{{ ['Anything else«, sir»?', 'Anything more«, sir»?', 'Anything else worth keeping«, sir»?'] | random }}"
               preannounce: false
@@ -196,19 +190,15 @@ script:
                   when: "{{ now().strftime('%a %b %-d, %-I:%M %p') }}"
                   places: "{{ q.places | map(attribute='name') | join(' and ') }}"
                   answer: "{{ words }}"
-              - action: assist_satellite.announce
+              - action: house_control.say
                 continue_on_error: true
-                target:
-                  entity_id: assist_satellite.hub_500_voice_assist_satellite
                 data:
                   message: "{{ ['Noted«, sir».', 'Written down«, sir».', 'In the journal«, sir».', 'Duly noted«, sir».'] | random }}"
                   preannounce: false
           - conditions: "{{ skipped }}"
             sequence:
-              - action: assist_satellite.announce
+              - action: house_control.say
                 continue_on_error: true
-                target:
-                  entity_id: assist_satellite.hub_500_voice_assist_satellite
                 data:
                   message: "Of course«, sir»."
                   preannounce: false

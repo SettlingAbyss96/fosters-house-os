@@ -82,6 +82,13 @@ sure that's what kept cutting the welcome home off, with the house counting it a
 announcements don't listen for it (`host/patches/lva-announce.patch`). "Hey Jarvis, stop" (or "be
 quiet") ends one instead.
 
+### One thing at a time
+
+Home Assistant refuses an announcement while another is still going, and what it refused is never
+said. So everything the house says out loud goes through `house_control.say`, which waits up to a
+minute for the speaker, or 15 seconds for an alarm, and then tries anyway. The two backstops don't
+use it, since they're there for when the rest is broken.
+
 ## Knowing when I've finished
 
 Home Assistant decides I'm done after a fixed stretch of silence, 0.7 s by default and 1.25 s on

@@ -7,6 +7,7 @@ param() in custom_templates/control.jinja.
 Services:
   house_control.light_set   one light, through the gate (what script.light_set does)
   house_control.look        a look, or with dry_run its plan (what script.lights_look does)
+  house_control.say         something out loud, after whatever's being said now (say.py)
   house_control.tv          a shell command on the Fire TV, and what it answered
   house_control.rehearsed   what the last conversation did, for tools/rehearse.py
 What Jarvis can look up about the house is in lookup.py.
@@ -28,7 +29,7 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.const import EVENT_STATE_CHANGED, Platform
+from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED, Platform
 from homeassistant.core import Context, Event, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -42,9 +43,10 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from . import lookup
-from .arbiter import Arbiter, colour_change, real_change
+from .arbiter import Arbiter, colour_change, real_change, white_change
 from .curve import bed_and_wake, calm_from, light_curve
 from .looks import fraction, level_of, nothing, number, plan
+from .say import PATIENCE, Speaker
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "house_control"
@@ -60,7 +62,7 @@ PARAMS = [
     "command_match_pct", "asleep_on", "asleep_max", "asleep_off", "asleep_hazard_late", "asleep_hazard_evening",
     "asleep_hazard_early", "asleep_hazard_day", "asleep_hazard_max", "asleep_wake_hazard", "asleep_activity_ratio",
     "asleep_typing_ratio", "ambient_level_dark", "ambient_level_daylight", "ambient_level_wind_down",
-    "kelvin_morning", "kelvin_evening", "kelvin_floor", "daylight_full_elevation", "wind_down_ramp_minutes",
+    "kelvin_morning", "kelvin_evening", "kelvin_floor", "kelvin_warm", "daylight_full_elevation", "wind_down_ramp_minutes",
     "blend_fade_seconds", "blend_ratio", "blend_min_step", "blend_mired_step", "calm_before_bed_minutes",
     "bedtime_without_plan", "wake_without_plan", "stand_in_band", "accent_on_from",
 ]
@@ -81,6 +83,12 @@ LIGHT_SET_SCHEMA = vol.Schema({
 LOOK_SCHEMA = vol.Schema({
     vol.Required("look"): ANY,
     **{vol.Optional(k): ANY for k in ("transition", "dry_run", "only_on", "priority", "override", "layers", "blend")},
+})
+
+SAY_SCHEMA = vol.Schema({
+    vol.Required("message"): cv.string,
+    vol.Optional("preannounce", default=False): cv.boolean,
+    vol.Optional("wait", default=PATIENCE): vol.All(vol.Coerce(float), vol.Range(min=0, max=300)),
 })
 
 TV = "media_player.fire_tv"
@@ -209,6 +217,7 @@ class Core:
         self.view = HouseView(hass)
         self.arbiter = Arbiter()
         self.ours: dict[str, float] = {}        # contexts our own commands went out with, and when
+        self.whites: dict[str, float] = {}      # contexts someone else asked for a white with, and when
         self.settled: dict[str, dict] = {}      # last command per light that's had time to land, kept an hour
         self._watchers: list[Callable[[], None]] = []
         self.belief_listeners: list[Callable[[float], None]] = []   # binary_sensor.asleep
@@ -261,6 +270,7 @@ class Core:
             self.changed()
         cutoff = self.now() - 600
         self.ours = {c: t for c, t in self.ours.items() if t > cutoff}
+        self.whites = {c: t for c, t in self.whites.items() if t > cutoff}
 
     def held_text(self, h: dict) -> str:
         until = dt_util.as_local(dt_util.utc_from_timestamp(float(h.get("until", 0))))
@@ -299,6 +309,14 @@ class Core:
 
     # -- a hand at the switch -----------------------------------------------------------------
     @callback
+    def on_call(self, event: Event) -> None:
+        """Someone other than the house asking a lamp for a white, by voice or from the dashboard. The
+        lamp going from one white to another says nothing by itself, a restart does that too"""
+        c = event.context
+        if c.parent_id is None and c.id not in self.ours and "color_temp_kelvin" in (event.data.get("service_data") or {}):
+            self.whites[c.id] = self.now()
+
+    @callback
     def on_state(self, event: Event) -> None:
         """A light changed with nobody's fingerprint on it and nothing the house asked explains it:
         a person, at the wall, the dashboard or through Jarvis. A Matter light still fading 30 seconds
@@ -314,7 +332,8 @@ class Core:
         level_moved = real_change(old.state == "on", was_b, new.state == "on", b)
         # a colour picked in the app or by voice is a person too, or the next blend tick paints it white
         colour_moved = old.state == new.state == "on" and colour_change(dict(old.attributes), dict(new.attributes))
-        if not (level_moved or colour_moved):
+        white_picked = new.context.id in self.whites and white_change(dict(old.attributes), dict(new.attributes))
+        if not (level_moved or colour_moved or white_picked):
             return
         p, now = self.p, self.now()
         explained = not level_moved or self.arbiter.explained(
@@ -322,7 +341,7 @@ class Core:
             settle_seconds=p["command_settle_seconds"], match_seconds=p["command_match_seconds"])
         if colour_moved:
             explained = explained and self.arbiter.asked_colour(entity, now, p["command_match_seconds"])
-        if explained:
+        if explained and not white_picked:
             return
         ctx = Context(parent_id=new.context.id)
         self.hass.bus.async_fire("light_manual", {
@@ -529,6 +548,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.bus.async_listen("light_release", core.on_release)
     hass.bus.async_listen(EVENT_STATE_CHANGED, core.on_state,
                           event_filter=callback(lambda d: d["entity_id"].startswith("light.")))
+    hass.bus.async_listen(EVENT_CALL_SERVICE, core.on_call,
+                          event_filter=callback(lambda d: d["domain"] == "light" and d["service"] == "turn_on"))
     async_track_time_change(hass, core.tick, second=0)
 
     async def light_set(call: ServiceCall) -> ServiceResponse:
@@ -543,7 +564,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def rehearsed(call: ServiceCall) -> ServiceResponse:
         return lookup.last_conversation()
 
+    speaker = Speaker(hass)
+
+    async def say(call: ServiceCall) -> None:
+        await speaker.say(call.data["message"], call.data["preannounce"], call.data["wait"], call.context)
+
     lookup.setup(hass)
+    hass.services.async_register(DOMAIN, "say", say, SAY_SCHEMA)
     hass.services.async_register(DOMAIN, "rehearsed", rehearsed, supports_response=SupportsResponse.ONLY)
     hass.services.async_register(DOMAIN, "tv", tv_command, TV_SCHEMA, SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "light_set", light_set, LIGHT_SET_SCHEMA, SupportsResponse.OPTIONAL)

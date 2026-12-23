@@ -237,7 +237,8 @@ explained by the last command:
 On the way means on, somewhere between $`\ell_0`$ and $`\ell_c`$ give or take 6%, or off when off is
 what was asked. From off there's no knowing the way, since a light switched on comes up at whatever
 it had last, so anything goes. A change also has to be real (on to off, or more than 8 of 255 in
-brightness) to be looked at at all. The context then only says which person: the dashboard and
+brightness) to be looked at at all. A lamp going from one white to another only counts when somebody
+asked for it, by voice or in the app, because one back from a restart changes its white too. The context then only says which person: the dashboard and
 Jarvis carry a user id, the wall doesn't.
 
 All of this is Python and not templates because a template sensor only writes a command down when the

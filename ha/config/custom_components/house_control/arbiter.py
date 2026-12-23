@@ -116,6 +116,15 @@ def colour_change(was: dict, now: dict) -> bool:
     return min(hue, 360 - hue) > 20 or abs(float(a[1]) - float(b[1])) > 20
 
 
+def white_change(was: dict, now: dict) -> bool:
+    """A lamp that's on going to a different white, by more than anyone would miss (10 mired)"""
+    k = now.get("color_temp_kelvin")
+    if now.get("color_mode") != "color_temp" or not k:
+        return False
+    before = was.get("color_temp_kelvin")
+    return not before or abs(1e6 / float(k) - 1e6 / float(before)) > 10
+
+
 def real_change(was_on: bool, was_brightness: int | None, on: bool, brightness: int | None) -> bool:
     """On to off or back, or more than 8 of 255 in brightness. A colour lamp also reports colour and
     effect all the time, and a fade that never finishes can report 202, 203, 202 a few times a

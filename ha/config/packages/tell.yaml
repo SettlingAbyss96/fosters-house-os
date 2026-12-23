@@ -49,12 +49,7 @@ script:
             continue_on_error: true
       - if: "{{ aloud and not headset }}"
         then:
-          # one at a time: talking over an announcement that's still going errors
-          - wait_template: "{{ states('assist_satellite.hub_500_voice_assist_satellite') in ['idle', 'unavailable', 'unknown'] }}"
-            timeout: "00:00:30"
-          - action: assist_satellite.announce
-            target:
-              entity_id: assist_satellite.hub_500_voice_assist_satellite
+          - action: house_control.say
             data:
               message: "{{ message }}"
               preannounce: "{{ urgent }}"

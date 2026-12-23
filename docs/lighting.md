@@ -127,6 +127,8 @@ Some lamps need special handling:
 - One that can't do a slow fade stays where it was and wobbles a step either side. A Govee floor lamp
   here does that, so it gets the `no_fade` job in `house.toml` and everything to it goes straight
   there
+- 4000 K suits an overhead and not every floor lamp. The `warm` job keeps one at 3000 K or under
+  (`kelvin_warm` in `control.jinja`) whatever the look asks for
 - Colour and brightness together with a fade can hang a lamp's firmware, so the gate sends them as
   two commands
 - A lamp can land a point under what it's asked for. A blend step it already got isn't sent again,
