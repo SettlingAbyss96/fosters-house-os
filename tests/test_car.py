@@ -503,6 +503,30 @@ async def test_saying_its_plugged_back_in_counts_too(house_at):
     assert "hasn't told me it's plugged in" in await house.ask("CarPluggedBackIn")
 
 
+async def test_saying_its_unplugged_quiets_the_alarm_and_asks_the_car(house_at):
+    house = await the_session_ran_out(house_at)
+    assert "checking with the car" in await house.ask("CarUnplugged")
+    assert house.called("button.press")
+    house.forget()
+    await house.advance(minutes=12)
+    assert not alarms(house)
+    # the car never agrees, so it isn't believed forever
+    await house.advance(minutes=10)
+    assert alarms(house)
+
+
+async def test_leave_it_stops_the_reminders_for_this_charge(house_at):
+    house = await house_at(f"{TUESDAY} 20:00", {"input_select.house_mode": "Evening", **charging("2026-10-14T03:00:00+00:00")})
+    house.set("sensor.car_charging_state", "readyForCharging")
+    await house.advance(minutes=1)
+    assert len(reminders(house)) == 1
+    answer = await house.hass.services.async_call("script", "quiet_for_now", {"what": "car"}, blocking=True, return_response=True)
+    assert "No more reminders" in answer["did"]
+    house.forget()
+    await house.advance(minutes=30)
+    assert not reminders(house)
+
+
 async def test_a_public_charge_going_again_stops_the_reminders(house_at):
     house = await house_at(f"{TUESDAY} 20:00", {"input_select.house_mode": "Evening", **charging("2026-10-14T03:00:00+00:00")})
     house.set("sensor.car_charging_state", "readyForCharging")

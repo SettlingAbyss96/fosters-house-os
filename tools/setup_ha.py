@@ -566,9 +566,9 @@ def step_tv():
 def step_cloud_agent():
     """The cloud agent behind "Hey Jarvis": the conversation agent voice.cloud_agent names, renamed
     conversation.jarvis_cloud, with ha/context/about.md as its prompt and Assist tools on. The
-    provider's own settings (model, thinking, web search) are left for you to set once. The prompt
-    goes in through the reconfigure flow, filled from its own form, so any provider with a prompt
-    field works"""
+    provider's own settings (model, thinking, web search) are yours: whatever voice.cloud_options
+    names is set on every deploy, and the rest stays as you left it. It all goes in through the
+    reconfigure flow, filled from its own form, so any provider with a prompt field works"""
     agent = H["voice"]["cloud_agent"]
     if not agent:
         return
@@ -598,6 +598,8 @@ def step_cloud_agent():
                 body[name] = text
             elif name == "llm_hass_api":
                 body[name] = ["assist"]
+            elif name in H["voice"]["cloud_options"]:
+                body[name] = H["voice"]["cloud_options"][name]
             elif current is not None:
                 body[name] = current
         f = rest("POST", f"api/config/config_entries/subentries/flow/{f['flow_id']}", body)
@@ -1074,8 +1076,7 @@ def step_car():
     if done:
         expose([n for n in done if n.split(".")[1] in ("car_battery", "car_charging_state", "car_charging_done_at",
                                                        "car_range", "car_plugged_in", "car_unlocked")]
-               + ["sensor.car_status", "binary_sensor.car_needs_attention", "script.car_climate", "script.car_climate_off",
-                  "script.car_plugged_back_in"])
+               + ["sensor.car_status", "binary_sensor.car_needs_attention", "script.car_climate", "script.car_climate_off"])
         say(f"car: {len(done)} entities named")
 
 
@@ -1157,6 +1158,15 @@ def step_tv_names():
         expose(["media_player.tv"])
 
 
+def step_fix_list():
+    """The list Jarvis writes on when something about the house should work differently
+    (custom_components/house_control/lookup.py)"""
+    if "todo.house_fixes" not in states():
+        r = flow("local_todo", {"todo_list_name": "House fixes"})
+        say("fix list:", (r or {}).get("type"))
+        sleep(2)
+
+
 def step_exposure():
     """What the agents can see beyond the devices themselves, and what they can't. Each exposed
     entity makes the prompt a little longer, and some things aren't for voice at all"""
@@ -1168,7 +1178,7 @@ def step_exposure():
             "script.day_mode", "script.goodnight", "script.leaving_home", "input_select.house_mode", "input_boolean.guest_mode",
             "sensor.health_trends", "sensor.bedtime_plan", "sensor.usual_wake_time", "sensor.next_wake_up", "sensor.paused",
             "sensor.wake_ups_this_week", "script.wake_once_set", "script.wake_once_clear",
-            "binary_sensor.someone_home", "script.remind_me", "sensor.reminders", "script.vacuum_later", "script.vacuum_clean",
+            "binary_sensor.someone_home", "script.remind_me", "sensor.reminders", "script.quiet_for_now", "todo.house_fixes", "script.vacuum_later", "script.vacuum_clean",
             "timer.vacuum_later", "binary_sensor.washer_running", "sensor.washer_current_status", "sensor.washer_remaining_time",
             "input_datetime.washer_done_at", "input_datetime.doorbell_last_ring", "binary_sensor.at_the_desk",
             "script.computer_lock", "script.computer_say", "button.computer_lock", "button.computer_sleep",
@@ -1262,7 +1272,7 @@ def step_fingerprint():
     exposed = sorted(k for k, v in ((ws({"type": "homeassistant/expose_entity/list"}) or {}).get("exposed_entities") or {}).items()
                      if v.get("conversation"))
     reg = {e["entity_id"]: e for e in registry()}
-    parts = [prompt(), json.dumps(sorted((a["name"], a.get("aliases")) for a in ws({"type": "config/area_registry/list"}) or []))]
+    parts = [prompt(), json.dumps(H["voice"]["cloud_options"], sort_keys=True), json.dumps(sorted((a["name"], a.get("aliases")) for a in ws({"type": "config/area_registry/list"}) or []))]
     for eid in exposed:
         e = reg.get(eid, {})
         parts.append(json.dumps([eid, e.get("name"), e.get("aliases"), e.get("area_id"), e.get("device_id")]))
@@ -1280,7 +1290,7 @@ STEPS = [("apps", step_apps), ("discovered", step_discovered), ("local_model", s
          ("cloud_agent", step_cloud_agent), ("writer", step_writer), ("pipelines", step_pipelines), ("vacuum", step_vacuum),
          ("doorbell", step_doorbell), ("printers", step_printers), ("car", step_car), ("backups", step_backups),
          ("presence", step_presence), ("defaults", step_defaults), ("tv_names", step_tv_names),
-         ("exposure", step_exposure), ("automations", step_automations), ("calendar", step_calendar),
+         ("fix_list", step_fix_list), ("exposure", step_exposure), ("automations", step_automations), ("calendar", step_calendar),
          ("dashboards", step_dashboards), ("fingerprint", step_fingerprint)]
 
 

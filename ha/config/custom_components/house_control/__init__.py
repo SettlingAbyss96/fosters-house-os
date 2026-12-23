@@ -8,6 +8,8 @@ Services:
   house_control.light_set   one light, through the gate (what script.light_set does)
   house_control.look        a look, or with dry_run its plan (what script.lights_look does)
   house_control.tv          a shell command on the Fire TV, and what it answered
+  house_control.rehearsed   what the last conversation did, for tools/rehearse.py
+What Jarvis can look up about the house is in lookup.py.
 Events, so anything can take part, the arbiter included:
   light_commanded  {entity, level, from, fade, source, priority, colour}   what was just asked of a light
   light_hold       {entity, priority, minutes, source}             nothing weaker may change it for a while
@@ -39,6 +41,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
+from . import lookup
 from .arbiter import Arbiter, colour_change, real_change
 from .curve import bed_and_wake, calm_from, light_curve
 from .looks import fraction, level_of, nothing, number, plan
@@ -537,6 +540,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def tv_command(call: ServiceCall) -> ServiceResponse:
         return {"answer": await tv(hass, call.data["command"], call.context)}
 
+    async def rehearsed(call: ServiceCall) -> ServiceResponse:
+        return lookup.last_conversation()
+
+    lookup.setup(hass)
+    hass.services.async_register(DOMAIN, "rehearsed", rehearsed, supports_response=SupportsResponse.ONLY)
     hass.services.async_register(DOMAIN, "tv", tv_command, TV_SCHEMA, SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "light_set", light_set, LIGHT_SET_SCHEMA, SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "look", look, LOOK_SCHEMA, SupportsResponse.OPTIONAL)

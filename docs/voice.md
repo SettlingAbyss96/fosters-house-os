@@ -203,6 +203,46 @@ or a long answer. The prompt asks for speech: lead with the answer, contractions
 parentheses, numbers the way they're said. A reply that reads well and sounds stiff is still a bad
 reply.
 
+### Looking things up
+
+The agent used to know the house by its devices and nothing else. One morning I told Jarvis I'd
+replugged the car and to stop the alerts, and the answer was that the reminder had no off switch and
+the car still looked plugged in, so the reminders would probably keep coming. All of it true, going by
+a report from before I'd touched the plug, and no help at all. It had no idea what the house had just
+said to me or what was running, and no way to stop it or to write it down for later.
+
+So `custom_components/house_control/lookup.py` gives it five tools on top of Home Assistant's own:
+
+| Tool | What it answers |
+|---|---|
+| `what_happened` | what the house said by itself, out loud and on the phone, what's running and what ran |
+| `find` | anything in the house by name, with its state |
+| `read` | how one thing works, with its code, the comments in it, its last runs and what uses it |
+| `history` | when something changed |
+| `add_to_fix_list` | writes a problem on `todo.house_fixes`, with the last half hour attached |
+
+The code only comes when it's asked for, one automation at a time and 6,000 characters at most, so
+"turn off the lamp" costs the descriptions of the tools and that's it. It's read from the packages
+themselves because the comments are where the reasons are.
+
+It can read all of that and change none of it. Speech to text gets about one word in ten wrong, the TV
+talks too, and I'd rather not find out what "delete the alarm" sounds like from across the room. What
+it can do about a nag is `script.quiet_for_now`, which stops a reminder for this charge or this load,
+and holds the charger alarm for half an hour at the very most, since that's the one with a bill behind
+it. Everything else goes on the fix list and I look at it at a keyboard. The journal,
+where people are and have been, the cameras and the phone's own sensors stay out of all five
+([privacy.md](privacy.md)).
+
+The prompt also tells it to take my word over a sensor. If I say I've replugged the car and I'm wrong,
+the house finds out from the car in twenty minutes anyway.
+
+`tools/rehearse.py` asks a list of questions with everything pretending, so a new prompt or another
+model can be tried on "I'm going to bed" without the lights going off:
+
+```
+python tools/rehearse.py questions.txt effort=medium
+```
+
 ## The voice
 
 Kokoro (82M parameters, the int8 ONNX model) runs at about twice real time on the Hub's CPU, through

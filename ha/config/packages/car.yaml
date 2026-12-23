@@ -1572,8 +1572,31 @@ intent_script:
         {% if not p or not p.at %}I don't know where it is«, sir». I only know once I've seen it driven somewhere.
         {% elif p.at == 'home' %}It's at home«, sir».
         {% else %}{% set s = as_local(as_datetime(p.since)) %}At {{ p.at }}«, sir», since {{ s.strftime('%-I:%M %p') if (now() - s).total_seconds() < 86400 else s.strftime('%A') }}.{% endif %}
+  # what tapping "Unplugged" does, and the alarm gets the time the car takes to answer
+  CarUnplugged:
+    description: "Someone says they've unplugged the car: asks the car, and keeps the reminders and the alarm quiet while it answers."
+    action:
+      - event: mobile_app_notification_action
+        event_data:
+          action: CAR_UNPLUGGED
+      - if: "{{ is_state('input_boolean.car_charger_alarm', 'on') }}"
+        then:
+          - action: script.quiet_for_now
+            data:
+              what: car
+              minutes: 15
+        # nothing's reminding, so nothing above has asked the car
+        else:
+          - if: "{{ is_state('script.car_unplug_reminder', 'off') and is_state('binary_sensor.car_plugged_in', 'on') }}"
+            then:
+              - action: script.car_refresh
+                continue_on_error: true
+    speech:
+      text: >-
+        {% if is_state('binary_sensor.car_plugged_in', 'on') %}Thank you«, sir». I'm checking with the car.
+        {% else %}The car agrees«, sir».{% endif %}
   CarPluggedBackIn:
-    description: "The car was unplugged and plugged straight back in, so the charger's hours start over."
+    description: "Someone says the car was unplugged and plugged back in: the charger's hours start over and the reminders stop, even while the car's own report still says otherwise, and the car is asked."
     action:
       - action: script.turn_on
         target:

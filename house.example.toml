@@ -58,6 +58,10 @@ tts_language = "en_GB"
 # renamed conversation.jarvis_cloud and handed ha/context/about.md as its prompt. Empty: Home
 # Assistant's own agent only, which handles the built-in and custom sentences and nothing looser
 cloud_agent = ""
+# the agent's own settings, by the names its form uses in Home Assistant (chat_model, effort and
+# max_tokens, say). Set on every deploy, so the model is written down here. Anything you leave out
+# stays as it is in Home Assistant
+cloud_options = {}
 # The AI task that writes the welcome home from the digest on the Hub (host/58-digest.sh), as Home
 # Assistant calls it after you add a provider's AI task (the same integration as the cloud agent
 # usually has one). It gets renamed ai_task.jarvis_writer. It never gets the house's tools, and

@@ -50,6 +50,7 @@ cloud agent. What does go out:
 | What | To whom | When |
 |---|---|---|
 | What you said after the wake word, as text, plus the prompt (`about.md`, `about.local.md`) and the names and states of every entity exposed to voice | your cloud agent's provider | a question the built-in sentences don't cover, the welcome home, the morning briefing |
+| What Jarvis looks up to answer you: things the house said, an entity's state and history, or the code of an automation | the same provider | when the question needs it, one thing at a time |
 | Searches the agent decides to run | the provider's search | news, anything you ask about the world |
 | Your home's location | the weather service (met.no by default) | every forecast |
 | The phone's location | your Home Assistant, through whatever you use to reach it from outside | as the phone reports |
@@ -57,7 +58,13 @@ cloud agent. What does go out:
 | Sleep and activity | Oura's API, your own account | if you use the ring |
 | A refresh or warming the car up | the car maker's cloud | when you ask, and the integration's own polling |
 
-The deploy exposes a short list of entities to the agent on purpose. `about.local.md` goes with
+Looking things up reaches further than the short list the deploy exposes to the agent, so the tools
+refuse the journal and everything made from it, positions, places, trips, cameras, the calendar and
+the phone's sensors by name (`PRIVATE` in `custom_components/house_control/lookup.py`), unless you've
+exposed one yourself. A question the journal asked out loud shows up as "asked about the day" and no
+more, and with guest mode on, what only went to the phone stays there.
+
+The deploy exposes that short list on purpose. `about.local.md` goes with
 every request, so I'd write it the way you'd brief someone you trust but don't know well.
 
 ## What's fenced on the network

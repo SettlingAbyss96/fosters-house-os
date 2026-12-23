@@ -46,6 +46,82 @@ input_boolean:
     name: "Jarvis asks how it went"
     icon: mdi:notebook-edit-outline
 
+script:
+  # "Leave it for now", by voice or from a dashboard: what's nagging this minute goes quiet, and each thing keeps its
+  # own way back. The charger alarm only ever gets half an hour, because it's the one that costs money.
+  quiet_for_now:
+    alias: "Quiet for now"
+    description: >-
+      Stops what's reminding or ringing right now, when someone asks for quiet. The car: its reminder stops for this charge,
+      and its charger alarm goes quiet for some minutes, then rings again if the car's still on the charger. The laundry:
+      no more about this load. Says what it did.
+    icon: mdi:bell-sleep-outline
+    mode: queued
+    fields:
+      what:
+        description: "What to quiet: car or laundry"
+        required: true
+        selector:
+          select:
+            options: [car, laundry]
+      minutes:
+        description: "How long the charger alarm stays quiet, 15 unless asked, 30 at most"
+        selector:
+          number:
+            min: 5
+            max: 30
+    sequence:
+      - variables:
+          alarm: "{{ is_state('input_boolean.car_charger_alarm', 'on') }}"
+          reminder: "{{ is_state('script.car_unplug_reminder', 'on') }}"
+          washer: "{{ states.automation | selectattr('attributes.id', 'eq', 'washer_left_in') | map(attribute='entity_id') | first | default('') }}"
+          load: "{{ washer != '' and (state_attr(washer, 'current') or 0) > 0 }}"
+          until: "{{ (now() + timedelta(minutes=[[minutes | default(15) | int(15), 5] | max, 30] | min)).timestamp() | int }}"
+      - choose:
+          - conditions: "{{ what == 'car' and alarm }}"
+            sequence:
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.car_alarm_quiet_until
+                data:
+                  timestamp: "{{ until }}"
+              - action: script.car_refresh
+                continue_on_error: true
+              - variables:
+                  did: "The charger alarm is quiet until {{ as_local(as_datetime(until)).strftime('%-I:%M') }}. It rings again then if the car still says it's plugged in."
+          - conditions: "{{ what == 'car' and reminder }}"
+            sequence:
+              - action: script.turn_off
+                target:
+                  entity_id: script.car_unplug_reminder
+              - action: notify.mobile_app_phone
+                continue_on_error: true
+                data:
+                  message: clear_notification
+                  data:
+                    tag: car_unplug
+              - variables:
+                  did: "No more reminders about this charge{{ ', only the alarm just before the idle fees at home' if states('sensor.car_unplug_by') | as_datetime(none) else '' }}."
+          - conditions: "{{ what == 'laundry' and load }}"
+            sequence:
+              - action: automation.turn_off
+                target:
+                  entity_id: "{{ washer }}"
+                data:
+                  stop_actions: true
+              - action: automation.turn_on
+                target:
+                  entity_id: "{{ washer }}"
+              - variables:
+                  did: "No more about this load."
+        default:
+          - variables:
+              did: "Nothing about the {{ what }} is going right now, so there was nothing to stop."
+      - variables:
+          answer: "{{ {'did': did} }}"
+      - stop: "Done"
+        response_variable: answer
+
 input_datetime:
   # the last time Home Assistant itself asked the vacuum to do something. Long ago means never
   vacuum_asked_at:

@@ -22,6 +22,11 @@ intents:
           - "where('s| is) <car>"
           - "where did I (park|leave) <car>"
           - "where did I park"
+  CarUnplugged:
+    data:
+      - sentences:
+          - "I['ve] [just] (unplugged|took) <car> [off the charger]"
+          - "<car>['s| is] unplugged [now]"
   CarPluggedBackIn:
     data:
       - sentences:
