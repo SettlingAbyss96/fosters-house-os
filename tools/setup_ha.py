@@ -1074,7 +1074,8 @@ def step_car():
     if done:
         expose([n for n in done if n.split(".")[1] in ("car_battery", "car_charging_state", "car_charging_done_at",
                                                        "car_range", "car_plugged_in", "car_unlocked")]
-               + ["sensor.car_status", "binary_sensor.car_needs_attention", "script.car_climate", "script.car_climate_off"])
+               + ["sensor.car_status", "binary_sensor.car_needs_attention", "script.car_climate", "script.car_climate_off",
+                  "script.car_plugged_back_in"])
         say(f"car: {len(done)} entities named")
 
 

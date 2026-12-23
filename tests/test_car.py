@@ -392,6 +392,129 @@ async def test_the_charger_time_running_out_reminds_then_rings_until_the_car_say
     assert house.state("input_boolean.car_charger_alarm") == "off"
 
 
+async def the_session_ran_out(house_at):
+    """Charging from 5 PM, the charger ends it at 9, and the alarm's going since 9:15. It's 9:16"""
+    house = await house_at(f"{TUESDAY} 20:58", {"input_select.house_mode": "Evening", **charging("2026-10-14T03:00:00+00:00"),
+                                                **on_the_home_charger("2026-10-13T17:00:00"),
+                                                "input_number.car_home_charger_grace": "20"})
+    await house.advance(minutes=3)
+    house.set("sensor.car_last_update", "2026-10-14T01:00:30+00:00")
+    house.set("sensor.car_charging_state", "readyForCharging")
+    await house.advance(minutes=15)
+    assert house.state("input_datetime.car_charge_done_at") == "2026-10-13 21:00:30"
+    assert alarms(house) and house.state("input_boolean.car_charger_alarm") == "on"
+    house.forget()
+    return house
+
+
+async def test_out_and_straight_back_in_is_a_new_session_even_if_no_report_saw_it(house_at):
+    # the plug never reads off. All the car ever says is that it's charging again
+    house = await the_session_ran_out(house_at)
+    house.set("sensor.car_last_update", "2026-10-14T01:16:30+00:00")   # still nothing at 9:16:30
+    await house.advance(minutes=8)
+    house.set("sensor.car_last_update", "2026-10-14T01:24:00+00:00")
+    house.set("sensor.car_charging_state", "charging")
+    await house.advance(seconds=80, step=5)
+    assert house.state("input_datetime.car_charge_started_at") == "2026-10-13 21:16:30", "the last report before it"
+    assert house.state("input_datetime.car_plugged_in_at") == "2026-10-13 21:16:30"
+    assert told(house, "The car's on a new session. Charging started about 9:16.")
+    assert house.state("input_boolean.car_charger_alarm") == "off"
+    house.forget()
+    await house.advance(minutes=200, step=60)             # 12:45
+    assert not alarms(house) and not house.said("its time is up")
+    await house.advance(minutes=48, step=30)              # 1:33, past 1:16 and 15 of its 20 minutes
+    assert alarms(house), "and the new session's own time still rings"
+
+
+async def test_a_charge_that_ended_early_and_goes_on_keeps_its_count(house_at):
+    # an hour in it stops and starts again. That can be the same session, so the 4 hours don't start over
+    house = await house_at(f"{TUESDAY} 18:00", {"input_select.house_mode": "Evening", **charging("2026-10-14T03:00:00+00:00"),
+                                                **on_the_home_charger("2026-10-13T17:00:00")})
+    house.set("sensor.car_charging_state", "readyForCharging")
+    await house.advance(minutes=5)
+    assert reminders(house)
+    house.set("sensor.car_charging_state", "charging")
+    await house.advance(minutes=2)
+    assert house.state("input_datetime.car_charge_started_at") == "2026-10-13 17:00:00"
+    house.forget()
+    await house.advance(minutes=60)
+    assert not reminders(house), "charging again, so nothing about it being done"
+
+
+async def test_plugged_back_in_from_the_alarm_stops_it_and_the_car_agrees(house_at):
+    house = await the_session_ran_out(house_at)
+    house.hass.bus.async_fire("mobile_app_notification_action", {"action": "CAR_PLUGGED_BACK_IN"})
+    await house.advance(seconds=20, step=5)
+    assert house.state("input_datetime.car_charge_started_at") >= "2026-10-13 21:00:31", "after the old one's end"
+    assert house.state("input_boolean.car_charger_alarm") == "off"
+    assert told(house, "A new session, counting from 9:0")
+    assert house.called("button.press", entity_id="button.car_refresh")
+    started = house.state("input_datetime.car_charge_started_at")
+    await house.advance(minutes=5)
+    house.set("sensor.car_last_update", "2026-10-14T01:20:00+00:00")
+    house.set("sensor.car_charging_state", "charging")
+    await house.advance(minutes=2)
+    assert told(house, "The car's charging")
+    assert house.state("input_datetime.car_charge_started_at") == started
+    await house.advance(minutes=60)
+    assert not alarms(house) and not house.said("its time is up")
+
+
+async def test_plugged_back_in_but_not_charging_brings_the_old_count_and_the_alarm_back(house_at):
+    house = await the_session_ran_out(house_at)
+    house.hass.bus.async_fire("mobile_app_notification_action", {"action": "CAR_PLUGGED_BACK_IN"})
+    await house.advance(minutes=5)
+    house.set("sensor.car_last_update", "2026-10-14T01:20:00+00:00")
+    await house.advance(minutes=10)
+    assert not alarms(house), "the charge gets a while to start"
+    await house.advance(minutes=8)                        # 9:39
+    assert told(house, "it isn't charging, so I'm back to counting the session before")
+    assert house.state("input_datetime.car_charge_started_at") == "2026-10-13 17:00:00"
+    assert alarms(house)
+
+
+async def test_the_old_charges_end_landing_after_i_said_it_doesnt_end_the_new_one(house_at):
+    # said at 9:04, and the report with the old charge ending at 9:00 only lands at 9:06
+    house = await house_at(f"{TUESDAY} 21:04", {"input_select.house_mode": "Evening", **charging("2026-10-14T03:00:00+00:00"),
+                                                **on_the_home_charger("2026-10-13T17:00:00"),
+                                                "input_number.car_home_charger_grace": "20",
+                                                "sensor.car_last_update": "2026-10-14T00:50:00+00:00"})
+    house.hass.bus.async_fire("mobile_app_notification_action", {"action": "CAR_PLUGGED_BACK_IN"})
+    await house.advance(minutes=2)
+    house.set("sensor.car_last_update", "2026-10-14T01:00:00+00:00")
+    house.set("sensor.car_charging_state", "readyForCharging")
+    await house.advance(minutes=4)
+    house.set("sensor.car_last_update", "2026-10-14T01:09:00+00:00")
+    house.set("sensor.car_charging_state", "charging")
+    await house.advance(minutes=2)
+    assert house.state("input_datetime.car_charge_started_at") == "2026-10-13 21:00:01"
+    house.forget()
+    await house.advance(minutes=60)
+    assert not alarms(house) and not reminders(house)
+
+
+async def test_saying_its_plugged_back_in_counts_too(house_at):
+    house = await the_session_ran_out(house_at)
+    assert "new session" in await house.ask("CarPluggedBackIn")
+    await house.advance(seconds=20, step=5)
+    assert house.state("input_boolean.car_charger_alarm") == "off"
+    house.set("binary_sensor.car_plugged_in", "off")
+    await house.advance(seconds=20, step=5)
+    assert "hasn't told me it's plugged in" in await house.ask("CarPluggedBackIn")
+
+
+async def test_a_public_charge_going_again_stops_the_reminders(house_at):
+    house = await house_at(f"{TUESDAY} 20:00", {"input_select.house_mode": "Evening", **charging("2026-10-14T03:00:00+00:00")})
+    house.set("sensor.car_charging_state", "readyForCharging")
+    await house.advance(minutes=1)
+    assert len(reminders(house)) == 1
+    assert "Plugged back in" in [a["title"] for a in reminders(house)[0].data["data"]["actions"]]
+    house.set("sensor.car_charging_state", "charging")
+    await house.advance(minutes=30)
+    assert len(reminders(house)) == 1
+    assert house.phoned("clear_notification")
+
+
 async def test_at_night_the_charger_alarm_rings_through(house_at):
     house = await house_at(f"{TUESDAY} 21:10", {"input_select.house_mode": "Night", **charging("2026-10-14T03:00:00+00:00"),
                                                 **on_the_home_charger("2026-10-13T17:00:00"),

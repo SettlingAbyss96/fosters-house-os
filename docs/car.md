@@ -39,6 +39,16 @@ estimate runs early (one said 2:02 and the charge went on to 2:09), so until the
 they only go by the hours. The grace then counts from the report that said done, not from when it
 reached the house.
 
+Taking the plug out and putting it straight back in buys another 4 hours, and that's two minutes at
+the car between two reports, so the first time I did it the car never said it was unplugged and the
+alarm kept ringing about a session that was over. Now a charge starting again after the last one
+used up its hours is a new session, because the charger wouldn't have let the old one carry on, and
+the count starts from the last report that didn't show it charging. One that stopped sooner might
+still be the same session, so it keeps its count. "Plugged back in" on the notification, or telling
+Jarvis, does it without waiting for a report. It counts from 15 minutes before I said it to be on
+the safe side, and if the car then says it's plugged in and not charging for 20 minutes, the old
+count and its alarm come back.
+
 15 minutes before the session ends it's the ordinary reminders, unless it's Night. 5 minutes before
 the fees start it's an alarm, built the way the wake-up is ([routines.md](routines.md)):
 

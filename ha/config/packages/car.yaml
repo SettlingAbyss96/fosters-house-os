@@ -13,6 +13,9 @@
 # car says it's unplugged. A sign you're on your way quiets it, and a backstop with none of the alarm's code
 # runs 3 minutes before the fees and as they start. Tapping "Unplugged" only asks the car for fresh data.
 #
+# Out and straight back in is a new session, and the car's reports can miss it entirely. A charge starting
+# again after the last one used up the hours is one, and script.car_plugged_back_in is for saying so sooner.
+#
 # The history lives with the journal on the Hub (hub/hub_car.py) and comes back as sensor.car_story.
 input_number:
   # over 40 is Fahrenheit, under is Celsius
@@ -238,10 +241,13 @@ script:
           rounds: "{{ 36 if states('sensor.car_unplug_by') | as_datetime(none) else 18 }}"
           # after a trip out to it: fresh (the car answered since, still in) or stale (it hasn't)
           checked: ""
+          # seen not charging, so charging after that is a charge started again
+          idle: false
       - repeat:
           count: "{{ rounds }}"
           sequence:
             - variables:
+                idle: "{{ idle or not is_state('sensor.car_charging_state', 'charging') }}"
                 minutes: "{{ ((now().timestamp() - started | float) / 60) | round(0) | int }}"
                 battery: "{{ states('sensor.car_battery') | int(0) }}"
                 # (variables come out as text, so the deadline is carried as a number)
@@ -281,6 +287,7 @@ script:
                     interruption-level: time-sensitive
                   actions: >-
                     {% set a = [{'action': 'CAR_UNPLUGGED', 'title': 'Unplugged'}] %}
+                    {% set a = a + [{'action': 'CAR_PLUGGED_BACK_IN', 'title': 'Plugged back in'}] if idle else a %}
                     {{ a if urgent else a + [{'action': 'CAR_SNOOZE', 'title': '15 more minutes'}] }}
             - if: "{{ aloud }}"
               then:
@@ -296,6 +303,10 @@ script:
                   entity_id: binary_sensor.car_plugged_in
                   to: "off"
                   id: unplugged
+                - trigger: state
+                  entity_id: sensor.car_charging_state
+                  to: charging
+                  id: charging
                 - trigger: event
                   event_type: mobile_app_notification_action
                   event_data:
@@ -351,6 +362,7 @@ script:
                       continue_on_error: true
                     - wait_template: >-
                         {{ is_state('binary_sensor.car_plugged_in', 'off')
+                           or (idle and is_state('sensor.car_charging_state', 'charging'))
                            or as_timestamp(states('sensor.car_last_update'), 0) > back | float }}
                       timeout: "00:15:00"
                 - variables:
@@ -406,7 +418,7 @@ script:
                         data:
                           tag: car_unplug
                     - stop: "Unplugged"
-            - if: "{{ answer == 'unplugged' }}"
+            - if: "{{ answer == 'unplugged' or (idle and is_state('sensor.car_charging_state', 'charging')) }}"
               then:
                 - action: notify.mobile_app_phone
                   continue_on_error: true
@@ -414,7 +426,7 @@ script:
                     message: clear_notification
                     data:
                       tag: car_unplug
-                - stop: "Unplugged"
+                - stop: "Unplugged, or charging again"
 
   # The home charger's time running out with the car still in: an alarm until the car says it's unplugged.
   # Full volume wherever you are, critical alerts on the phone after the first. Asleep by the house's guess
@@ -460,6 +472,10 @@ script:
               entity_id: input_boolean.car_charger_alarm
               state: "on"
             - "{{ now().timestamp() - started < 4 * 3600 }}"
+            # a new session, or the charge going again, moves the deadline and there's nothing to ring about
+            - >-
+              {% set d = state_attr('sensor.car_unplug_by', 'firm') | as_datetime(none) %}
+              {{ d is none or now() >= d + timedelta(minutes=states('input_number.car_home_charger_grace') | float(0) - 6) }}
           sequence:
             - variables:
                 until: "{{ state_attr('input_datetime.car_alarm_quiet_until', 'timestamp') | float(0) }}"
@@ -537,6 +553,8 @@ script:
                           actions:
                             - action: CAR_ON_MY_WAY
                               title: "On my way"
+                            - action: CAR_PLUGGED_BACK_IN
+                              title: "Plugged back in"
                   else:
                     - action: notify.mobile_app_phone
                       continue_on_error: true
@@ -553,8 +571,14 @@ script:
                           actions:
                             - action: CAR_ON_MY_WAY
                               title: "On my way"
-            # the car coming out, or a sign you're on it
+                            - action: CAR_PLUGGED_BACK_IN
+                              title: "Plugged back in"
+            # the car coming out, the deadline moving, or a sign you're on it
             - wait_for_trigger:
+                - trigger: state
+                  entity_id: sensor.car_unplug_by
+                  attribute: firm
+                  id: moved
                 - trigger: state
                   entity_id: binary_sensor.car_plugged_in
                   to: "off"
@@ -699,6 +723,107 @@ script:
       - action: input_boolean.turn_off
         target:
           entity_id: input_boolean.car_charger_alarm
+
+  # Out of the car and straight back in, which the charger bills as a new session. The reports can miss it, so
+  # this is me saying so: the count starts over from 15 minutes before I said it (it takes a while to walk back
+  # up, and early is the safe side), and the car still has the last word. Charging within 20 minutes and it
+  # stands, plugged in and not charging and the old count comes back with whatever it was ringing about
+  car_plugged_back_in:
+    alias: "Car: plugged back in"
+    description: "Starts the home charger's hours over after the car was unplugged and plugged back in, and checks with the car that it's charging."
+    icon: mdi:ev-plug-type1
+    mode: restart
+    sequence:
+      - condition: state
+        entity_id: binary_sensor.car_plugged_in
+        state: "on"
+      - variables:
+          said: "{{ now().timestamp() }}"
+          plug: "{{ state_attr('input_datetime.car_plugged_in_at', 'timestamp') | float(0) }}"
+          old: "{{ state_attr('input_datetime.car_charge_started_at', 'timestamp') | float(0) }}"
+          done: "{{ state_attr('input_datetime.car_charge_done_at', 'timestamp') | float(0) }}"
+          home: "{{ states('input_number.car_home_charger_hours') | float(0) > 0 and 0 <= said - old < 86400 }}"
+          # a count under 45 minutes old with no end to it is the new session already
+          counted: "{{ home and done < old and said - old < 2700 }}"
+          start: "{{ (old if counted else [said - 900, old + 1, done + 1 if old <= done < said else 0] | max) | int }}"
+      - if: "{{ home and not counted }}"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: [input_datetime.car_plugged_in_at, input_datetime.car_charge_started_at]
+            data:
+              timestamp: "{{ start }}"
+      - action: script.turn_off
+        continue_on_error: true
+        target:
+          entity_id: script.car_unplug_reminder
+      - action: notify.mobile_app_phone
+        continue_on_error: true
+        data:
+          title: "Car"
+          message: >-
+            {% if home %}{% set by = as_datetime(start + states('input_number.car_home_charger_hours') | float(0) * 3600) -%}
+            A new session, counting from {{ as_local(as_datetime(start)).strftime('%-I:%M') }}, so its time is up at {{ as_local(by).strftime('%-I:%M') }}.
+            {%- else %}Quiet until that charge is done.{% endif %} Checking with the car that it's charging.
+          data:
+            tag: car_unplug
+            push:
+              interruption-level: passive
+      - action: script.car_refresh
+        continue_on_error: true
+      - wait_template: >-
+          {{ is_state('binary_sensor.car_plugged_in', 'off')
+             or (is_state('sensor.car_charging_state', 'charging')
+                 and as_timestamp(states('sensor.car_last_update'), 0) > said | float) }}
+        timeout: "00:20:00"
+      - variables:
+          heard: "{{ as_timestamp(states('sensor.car_last_update'), 0) > said | float }}"
+          going: "{{ is_state('sensor.car_charging_state', 'charging') }}"
+      - condition: state
+        entity_id: binary_sensor.car_plugged_in
+        state: "on"
+      - if: "{{ heard and going }}"
+        then:
+          # the end of the old charge can get here after I said it, and would count as the end of this one
+          - variables:
+              done: "{{ state_attr('input_datetime.car_charge_done_at', 'timestamp') | float(0) }}"
+          - if: "{{ home and done >= start }}"
+            then:
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: [input_datetime.car_plugged_in_at, input_datetime.car_charge_started_at]
+                data:
+                  timestamp: "{{ (done + 1) | int }}"
+      - if: "{{ heard and not going and home }}"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.car_plugged_in_at
+            data:
+              timestamp: "{{ plug | int }}"
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.car_charge_started_at
+            data:
+              timestamp: "{{ old | int }}"
+      - action: notify.mobile_app_phone
+        continue_on_error: true
+        data:
+          title: "Car"
+          message: >-
+            {% set est = states('sensor.car_charging_done_at') | as_datetime(none) %}
+            {% if heard and going %}The car's charging{{ (', done about ' ~ as_local(est).strftime('%-I:%M')) if est else '' }}.
+            {% elif heard %}The car's plugged in but it isn't charging{{ ", so I'm back to counting the session before" if home else '' }}. Check that the charge started.
+            {% else %}The car hasn't answered in 20 minutes, so I can't tell if it's charging. Check that the charge started.{% endif %}
+          data:
+            tag: car_unplug
+            push:
+              interruption-level: "{{ 'passive' if heard and going else 'time-sensitive' }}"
+      - if: "{{ heard and not going and not home }}"
+        then:
+          - action: script.turn_on
+            target:
+              entity_id: script.car_unplug_reminder
 
   # warming up or cooling down, to input_number.car_climate_temp unless given one
   car_climate:
@@ -975,9 +1100,25 @@ automation:
                 Plugged in at {{ as_local(as_datetime(at)).strftime('%-I:%M') }}. The charger's
                 {{ h | int if h == h | int else h }} hours start when it starts charging.
 
+  # "Plugged back in" on a reminder or the alarm
+  - id: car_said_plugged_back_in
+    alias: "Car: told it's plugged back in"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: CAR_PLUGGED_BACK_IN
+    actions:
+      - action: script.turn_on
+        target:
+          entity_id: script.car_plugged_back_in
+
   # the charge starting on the home charger, which its hours count from. A fetch only says it started since the
   # last one, so it takes the earliest it could have (never before the plug-in) and asks if more than 10
-  # minutes lie between. After a restart mid-charge, the plug-in. An existing start stays. Waits past the plug-in's minute
+  # minutes lie between. After a restart mid-charge, the plug-in. An existing start stays,
+  # unless that session used up its hours: the charger ended it, so only a new one can be charging, whether or not
+  # a report caught the plug out in between. A charge that ended sooner could be the same session going again,
+  # and it keeps its count. Waits past the plug-in's minute
   - id: car_charging_started
     alias: "Car: charging started"
     mode: single
@@ -998,15 +1139,24 @@ automation:
           heard: "{{ trigger.to_state.last_changed.timestamp() if trigger.id == 'charge' else now().timestamp() }}"
           fetch: "{{ trigger.id == 'charge' }}"
       - delay: 65
+      - variables:
+          again: >-
+            {% set h = states('input_number.car_home_charger_hours') | float(0) %}
+            {% set s = state_attr('input_datetime.car_charge_started_at', 'timestamp') | float(0) %}
+            {% set e = state_attr('input_datetime.car_charge_done_at', 'timestamp') | float(0) %}
+            {{ h > 0 and s > 946684800 and s + h * 3600 - 600 <= e <= heard }}
       - condition: template
         value_template: >-
           {% set p = state_attr('input_datetime.car_plugged_in_at', 'timestamp') | float(0) %}
           {% set s = state_attr('input_datetime.car_charge_started_at', 'timestamp') | float(0) %}
           {% set t = now().timestamp() %}
           {{ is_state('binary_sensor.car_plugged_in', 'on') and is_state('sensor.car_charging_state', 'charging')
-             and p > 946684800 and 0 <= t - p < 86400 and not (s > 946684800 and 0 <= t - s < 86400) }}
+             and p > 946684800 and 0 <= t - p < 86400 and (again or not (s > 946684800 and 0 <= t - s < 86400)) }}
       - variables:
-          plug: "{{ state_attr('input_datetime.car_plugged_in_at', 'timestamp') | float(0) }}"
+          # (after a session that ran out, the moment it did)
+          plug: >-
+            {{ state_attr('input_datetime.car_charge_done_at', 'timestamp') | float(0) + 1 if again
+               else state_attr('input_datetime.car_plugged_in_at', 'timestamp') | float(0) }}
           cur: "{{ (states('sensor.car_last_update') | as_datetime(none)).timestamp() if states('sensor.car_last_update') | as_datetime(none) else heard }}"
           prev: "{{ (states('sensor.car_report_before') | as_datetime(none)).timestamp() if states('sensor.car_report_before') | as_datetime(none) else 0 }}"
           # the report that showed it charging came with this change
@@ -1018,7 +1168,7 @@ automation:
           unsure: "{{ latest - start > 600 }}"
       - action: input_datetime.set_datetime
         target:
-          entity_id: input_datetime.car_charge_started_at
+          entity_id: "{{ ['input_datetime.car_charge_started_at'] + (['input_datetime.car_plugged_in_at'] if again else []) }}"
         data:
           timestamp: "{{ start }}"
       - condition: template
@@ -1032,6 +1182,7 @@ automation:
             {% set h = states('input_number.car_home_charger_hours') | float(0) %}
             {% set hours = h | int if h == h | int else h %}
             {% set s = as_local(as_datetime(start)).strftime('%-I:%M') %}
+            {{ "The car's on a new session. " if again else '' }}
             {%- if unsure %}It started charging sometime between {{ s }} and {{ as_local(as_datetime(latest)).strftime('%-I:%M') }}, so I'm counting from {{ s }}.
             {%- else %}Charging started about {{ s }}.{% endif %}
             {#- the charger ends the session itself after its hours, so a charge that needs longer stops short #}
@@ -1421,6 +1572,16 @@ intent_script:
         {% if not p or not p.at %}I don't know where it is«, sir». I only know once I've seen it driven somewhere.
         {% elif p.at == 'home' %}It's at home«, sir».
         {% else %}{% set s = as_local(as_datetime(p.since)) %}At {{ p.at }}«, sir», since {{ s.strftime('%-I:%M %p') if (now() - s).total_seconds() < 86400 else s.strftime('%A') }}.{% endif %}
+  CarPluggedBackIn:
+    description: "The car was unplugged and plugged straight back in, so the charger's hours start over."
+    action:
+      - action: script.turn_on
+        target:
+          entity_id: script.car_plugged_back_in
+    speech:
+      text: >-
+        {% if is_state('binary_sensor.car_plugged_in', 'on') %}I'll count it as a new session«, sir», and check with the car that it's charging.
+        {% else %}The car hasn't told me it's plugged in yet«, sir». I'll start counting when it does.{% endif %}
   CarWarmUp:
     description: "Warm up the car, or cool it down, from here."
     action:
