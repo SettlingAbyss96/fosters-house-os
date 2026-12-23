@@ -5,7 +5,7 @@
 
 QUESTIONS is a text file with one question a line, # for comments. A line starting with + carries on
 the conversation above it. key=value changes one of the agent's own settings for the rehearsal
-(chat_model, effort, max_tokens), and everything else is copied from the real one.
+(chat_model, effort, tool_search), and everything else is copied from the real one.
 
 It adds a second agent with this checkout's prompt and the rehearsal tools
 (custom_components/house_control/lookup.py): looking things up really looks, and anything that would act
@@ -97,7 +97,7 @@ def main():
     take = lambda flag: args.pop(args.index(flag) + 1) if flag in args else None  # noqa: E731
     out, repeat = take("--out"), int(take("--repeat") or 1)
     given = dict(a.split("=", 1) for a in args[1:] if "=" in a)
-    given = {k: int(v) if v.isdigit() else v for k, v in given.items()}
+    given = {k: int(v) if v.isdigit() else {"true": True, "false": False}.get(v, v) for k, v in given.items()}
     lines = [q.strip() for q in pathlib.Path(args[0]).read_text(encoding="utf-8").splitlines()]
     lines = [q for q in lines if q and not q.startswith("#")] * repeat
 
